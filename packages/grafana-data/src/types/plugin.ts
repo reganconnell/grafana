@@ -180,6 +180,13 @@ export interface PluginInclude {
   // Adds the "page" or "dashboard" type includes to the navigation if set to `true`.
   addToNav?: boolean;
 
+  // Marks a "page" include as the app's landing page in the navigation.
+  defaultNav?: boolean;
+
+  // Unique identifier of the included resource. Currently only consumed for
+  // "dashboard" includes, where it builds the /d/<uid> navigation link.
+  uid?: string;
+
   // Angular app pages
   component?: string;
 

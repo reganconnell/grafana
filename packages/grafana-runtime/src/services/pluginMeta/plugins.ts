@@ -92,6 +92,15 @@ export function initPluginMetas(): Promise<PluginMetasResponse> {
   return getCachedPromise(loadPluginMetas, { defaultValue: { items: [] } });
 }
 
+/**
+ * Like {@link initPluginMetas} but without the default value: a failed fetch
+ * rejects instead of resolving to an empty response. Both share the same
+ * cache entry, so a successful fetch is only made once either way.
+ */
+export function fetchPluginMetas(): Promise<PluginMetasResponse> {
+  return getCachedPromise(loadPluginMetas);
+}
+
 export function refetchPluginMetas(): Promise<PluginMetasResponse> {
   return getCachedPromise(loadPluginMetas, {
     defaultValue: { items: [] },
