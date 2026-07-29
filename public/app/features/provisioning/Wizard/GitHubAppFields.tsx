@@ -1,33 +1,25 @@
 import { css } from '@emotion/css';
 import { useEffect } from 'react';
-import { Controller, FormProvider, useForm, useFormContext } from 'react-hook-form';
+import { Controller, useFormContext } from 'react-hook-form';
 
 import { type GrafanaTheme2 } from '@grafana/data';
 import { Trans, t } from '@grafana/i18n';
-import { isFetchError } from '@grafana/runtime';
-import { Alert, Combobox, Field, RadioButtonGroup, Stack, useStyles2 } from '@grafana/ui';
-import { type ConnectionSpec } from 'app/api/clients/provisioning/v0alpha1';
+import { Alert, Field, RadioButtonGroup, Stack, useStyles2 } from '@grafana/ui';
 import { extractErrorMessage } from 'app/api/utils';
 
-import { ConnectionStatusBadge } from '../Connection/ConnectionStatusBadge';
-import { GitHubConnectionFields } from '../components/Shared/GitHubConnectionFields';
-import { WebhookDisabledField } from '../components/Shared/WebhookDisabledField';
 import { useConnectionOptions } from '../hooks/useConnectionOptions';
-import { useConnectionStatus } from '../hooks/useConnectionStatus';
-import { useCreateOrUpdateConnection } from '../hooks/useCreateOrUpdateConnection';
-import { type ConnectionFormData } from '../types';
-import { getConnectionFormErrors } from '../utils/getFormErrors';
 
-import { useStepStatus } from './StepStatusContext';
-import { GithubAppStepInstruction } from './components/GithubAppStepInstruction';
+import { NewConnectionFields } from './NewConnectionFields';
+import { ConnectionSelect } from './components/ConnectionSelect';
 import { type ConnectionCreationResult, type GitHubBasedConnectionType, type WizardFormData } from './types';
 
 interface GitHubAppFieldsProps {
   connectionType: GitHubBasedConnectionType;
+  kind: 'app' | 'oauth';
   onGitHubAppSubmit: (result: ConnectionCreationResult) => void;
 }
 
-export function GitHubAppFields({ connectionType, onGitHubAppSubmit }: GitHubAppFieldsProps) {
+export function GitHubAppFields({ connectionType, kind, onGitHubAppSubmit }: GitHubAppFieldsProps) {
   const styles = useStyles2(getStyles);
   const {
     control,
@@ -35,40 +27,14 @@ export function GitHubAppFields({ connectionType, onGitHubAppSubmit }: GitHubApp
     setValue,
     formState: { errors },
   } = useFormContext<WizardFormData>();
-  const { setStepStatusInfo } = useStepStatus();
 
-  // GH app form
-  const credentialForm = useForm<ConnectionFormData>({
-    defaultValues:
-      connectionType === 'githubEnterprise'
-        ? {
-            type: 'githubEnterprise',
-            title: '',
-            description: '',
-            appID: '',
-            installationID: '',
-            privateKey: '',
-            webhookDisabled: false,
-            serverUrl: '',
-          }
-        : {
-            type: 'github',
-            title: '',
-            description: '',
-            appID: '',
-            installationID: '',
-            privateKey: '',
-            webhookDisabled: false,
-          },
-  });
-
-  const [createConnection, connectionRequest] = useCreateOrUpdateConnection();
+  const oauthType = connectionType === 'githubEnterprise' ? 'githubEnterpriseOAuth' : 'githubOAuth';
   const {
     options: connectionOptions,
     isLoading,
     connections: githubConnections,
     error: connectionListError,
-  } = useConnectionOptions(true, connectionType);
+  } = useConnectionOptions(true, kind === 'oauth' ? oauthType : connectionType);
 
   const hasNoConnections = !isLoading && !connectionListError && githubConnections.length === 0;
 
@@ -78,81 +44,11 @@ export function GitHubAppFields({ connectionType, onGitHubAppSubmit }: GitHubApp
     }
   }, [hasNoConnections, setValue]);
 
-  const [githubAppMode, githubAppConnectionName] = watch(['githubAppMode', 'githubApp.connectionName']);
-  const { connection: selectedConnection } = useConnectionStatus(githubAppConnectionName);
-
-  const handleCreateConnection = async () => {
-    // Reset any existing step errors
-    setStepStatusInfo({ status: 'idle' });
-    const isValid = await credentialForm.trigger();
-    if (!isValid) {
-      const validationError = t('provisioning.wizard.github-app-creation-default-error', 'Failed to create connection');
-      onGitHubAppSubmit({ success: false, error: validationError });
-      return;
-    }
-
-    const form = credentialForm.getValues();
-    const baseSpec = {
-      title: form.title,
-      ...(form.description && { description: form.description }),
-      ...(form.webhookDisabled ? { webhook: { disabled: true } } : {}),
-    };
-    const spec: ConnectionSpec =
-      form.type === 'githubEnterprise'
-        ? {
-            ...baseSpec,
-            type: 'githubEnterprise',
-            githubEnterprise: { appID: form.appID, installationID: form.installationID, serverUrl: form.serverUrl },
-          }
-        : {
-            ...baseSpec,
-            type: 'github',
-            github: { appID: form.appID, installationID: form.installationID },
-          };
-
-    const defaultErrorMessage = t(
-      'provisioning.wizard.github-app-creation-default-error',
-      'Failed to create connection'
-    );
-
-    // Returns true if form errors were set (caller should return early)
-    const handleFormErrors = (error: unknown): boolean => {
-      if (isFetchError(error)) {
-        const formErrors = getConnectionFormErrors(error.data);
-        if (formErrors.length > 0) {
-          for (const [field, errorMessage] of formErrors) {
-            credentialForm.setError(field, errorMessage);
-          }
-          return true;
-        }
-      }
-      return false;
-    };
-
-    try {
-      const result = await createConnection(spec, form.privateKey);
-      if (result.data?.metadata?.name) {
-        credentialForm.reset();
-        onGitHubAppSubmit({ success: true, connectionName: result.data.metadata.name });
-        return;
-      } else if (result.error) {
-        if (handleFormErrors(result.error)) {
-          return;
-        }
-        onGitHubAppSubmit({ success: false, error: extractErrorMessage(result.error) || defaultErrorMessage });
-      }
-    } catch (error) {
-      if (handleFormErrors(error)) {
-        return;
-      }
-      onGitHubAppSubmit({ success: false, error: extractErrorMessage(error) || defaultErrorMessage });
-    }
-  };
+  const githubAppMode = watch('githubAppMode');
 
   return (
     <Stack direction="column" gap={2}>
-      <GithubAppStepInstruction />
-      <Field noMargin label={t('provisioning.wizard.github-app-mode-label', 'GitHub App configuration')}>
+      <Field noMargin label={t('provisioning.wizard.app-mode-label', 'App configuration')}>
         <Controller
           name="githubAppMode"
           control={control}
@@ -191,7 +87,7 @@ export function GitHubAppFields({ connectionType, onGitHubAppSubmit }: GitHubApp
               {extractErrorMessage(connectionListError)}
             </Alert>
           ) : null}
-          {!isLoading && !connectionListError && githubConnections.length === 0 && (
+          {hasNoConnections && (
             <Alert
               severity="info"
               title={t('provisioning.wizard.github-app-no-connections', 'No GitHub connections found')}
@@ -203,56 +99,26 @@ export function GitHubAppFields({ connectionType, onGitHubAppSubmit }: GitHubApp
             </Alert>
           )}
           {githubConnections.length > 0 && (
-            <Controller
-              name="githubApp.connectionName"
-              control={control}
-              rules={{
-                required:
-                  githubAppMode === 'existing' &&
-                  t('provisioning.wizard.github-app-error-required', 'Connection is required'),
-              }}
-              render={({ field: { onChange, value } }) => (
-                <Stack direction="column" gap={1}>
-                  <Combobox
-                    options={connectionOptions}
-                    onChange={(option) => onChange(option?.value ?? '')}
-                    value={value}
-                    invalid={Boolean(errors?.githubApp?.connectionName?.message)}
-                    loading={isLoading}
-                    disabled={isLoading}
-                    placeholder={t(
-                      'provisioning.wizard.github-app-select-connection',
-                      'Select a GitHub App connection'
-                    )}
-                  />
-
-                  {selectedConnection && (
-                    <Stack>
-                      <Trans i18nKey="provisioning.wizard.github-app-connection-status">Connection status:</Trans>
-                      <ConnectionStatusBadge status={selectedConnection.status} />
-                    </Stack>
-                  )}
-                </Stack>
-              )}
+            <ConnectionSelect
+              options={connectionOptions}
+              isLoading={isLoading}
+              placeholder={t('provisioning.wizard.select-connection', 'Select a connection')}
+              required={
+                githubAppMode === 'existing' &&
+                t('provisioning.wizard.github-app-error-required', 'Connection is required')
+              }
             />
           )}
         </Stack>
       )}
 
       {githubAppMode === 'new' && (
-        <FormProvider {...credentialForm}>
-          <GitHubConnectionFields
-            required
-            type={connectionType}
-            onNewConnectionCreation={handleCreateConnection}
-            isCreating={connectionRequest.isLoading}
-          />
-          <WebhookDisabledField
-            registration={credentialForm.register('webhookDisabled')}
-            invalid={!!credentialForm.formState.errors.webhookDisabled}
-            error={credentialForm.formState.errors.webhookDisabled?.message}
-          />
-        </FormProvider>
+        <NewConnectionFields
+          provider={connectionType}
+          kind={kind}
+          onGitHubAppSubmit={onGitHubAppSubmit}
+          onAuthorized={(name) => onGitHubAppSubmit({ success: true, connectionName: name })}
+        />
       )}
     </Stack>
   );
