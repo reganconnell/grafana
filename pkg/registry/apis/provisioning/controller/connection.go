@@ -392,6 +392,11 @@ func (cc *ConnectionController) shouldGenerateToken(
 	c connection.TokenConnection,
 ) bool {
 	if obj.Secure.Token.IsZero() {
+		// An OAuth connection has no token until the user completes the authorization
+		// flow after creation; there is nothing to generate until one is stored.
+		if _, ok := c.(connection.OAuthConnection); ok {
+			return false
+		}
 		cc.tokenMetrics.recordRefreshReason(refreshReasonMissing)
 		return true
 	}
