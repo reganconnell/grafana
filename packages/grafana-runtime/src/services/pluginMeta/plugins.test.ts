@@ -6,6 +6,7 @@ import { invalidateCachedPromisesCache } from '../../utils/getCachedPromise';
 import { getLogger, setLogger } from '../logging/registry';
 
 import {
+  fetchPluginMetas,
   getPluginMetaFromCache,
   initPluginMetas,
   installPluginMeta,
@@ -145,6 +146,38 @@ describe('when plugins.useMTPlugins flag is enabled', () => {
       expect(loggedError.message).toBe('getCachedPromise: Something failed while resolving a cached promise');
       expect(loggedError.cause).toStrictEqual(new Error('Network Error'));
       expect(context).toEqual({ key: expect.stringMatching(/^loadPluginMetas:-?\d+$/) });
+    });
+
+    // The accessors share one cache entry, so each must apply its own failure
+    // handling regardless of which of them populated the cache first.
+    it('fetchPluginMetas rejects on failure when initPluginMetas started the shared fetch', async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: false,
+        statusText: 'Internal Server Error',
+        status: 500,
+      });
+
+      const fallback = initPluginMetas();
+      const strict = fetchPluginMetas();
+
+      await expect(fallback).resolves.toEqual({ items: [] });
+      await expect(strict).rejects.toThrow('Failed to load plugin metas 500:Internal Server Error');
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('initPluginMetas falls back on failure when fetchPluginMetas started the shared fetch', async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: false,
+        statusText: 'Internal Server Error',
+        status: 500,
+      });
+
+      const strict = fetchPluginMetas();
+      const fallback = initPluginMetas();
+
+      await expect(strict).rejects.toThrow('Failed to load plugin metas 500:Internal Server Error');
+      await expect(fallback).resolves.toEqual({ items: [] });
+      expect(global.fetch).toHaveBeenCalledTimes(1);
     });
   });
 
